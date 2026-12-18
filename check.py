@@ -8,7 +8,7 @@ r=wake.Recognizer(wake.words)
 r.close()
 assert wake.prefix.match('hey air dive open calculator')
 assert not wake.prefix.match('open calculator')
-for name in ('Air Dive.pyw','live.py'):
+for name in ('Air Dive.pyw','live.py','routes.py','voice_lib/wake.py'):
     compile((base/name).read_bytes(),name,'exec')
 for name in ('Air Dive.png','skin/glass.png','skin/go.png','skin/on.png','skin/off.png','skin/hover.png','skin/wait.png'):
     assert (base/name).is_file(),name

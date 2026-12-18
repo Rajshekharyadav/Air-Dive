@@ -87,9 +87,19 @@ For a desktop shortcut, right-click the launcher and choose **Send to → Deskto
 | Gemini | Air Dive, नीचे स्क्रॉल करो | Plan a screen action in the active window |
 | Hands-free | Air Dive stop | Request cancellation of current work |
 
-Offline recognition covers open, launch or start with Calculator, Notepad, Chrome, Google Chrome, Edge, Brave, Word and Excel. Applications must be installed. Two local recognition passes must agree on a supported request. Other requests may be ignored offline. Pronunciation, noise and background speech matter.
+Offline recognition covers open, launch or start with Calculator, Notepad, Chrome, Google Chrome, Edge, Brave, Word, Excel, YouTube and Gmail. The last two open websites in your default browser and need internet to load. Applications must be installed. Two local recognition passes must agree on a supported request. Other requests may be ignored offline. Pronunciation, noise and background speech matter.
 
-Gemini mode can match additional installed Start menu names and aliases. It can launch up to three recognized apps in a single supported phrase. Screen tasks use Freefall with Gemini and can require confirmation. Results depend on the visible UI, permissions, network and model. This is an action assistant with no spoken answers.
+Gemini mode can match additional installed Start menu names and aliases. It also understands Hindi and Hinglish website aliases and browser choices. Screen tasks use Freefall with Gemini and can require confirmation. Results depend on the visible UI, permissions, network and model. This is an action assistant with no spoken answers.
+
+## Multitasking and websites
+
+- Try **Air Dive, open YouTube and Calculator**. Air Dive resolves the entire list first, then launches each destination in order. Up to six recognized destinations fit in a single request.
+- In Gemini mode try **Air Dive, open YouTube in Chrome**, **Air Dive, क्रोम में यूट्यूब खोलो**, or **Air Dive, open Gmail, Google Drive and Notepad**.
+- Recognized sites open from a fixed list of HTTPS addresses in routes.py. The default browser handles ordinary links. Chrome, Edge and Brave can be requested explicitly if installed at standard locations. No text is pasted into other windows and no Enter key is needed for these launches.
+- During hands-free processing, say **Air Dive** again before each follow-up. Up to three requests can wait in memory behind the active task. Further requests are dropped. Desktop tasks run one at a time because they share the pointer and keyboard. Keep the intended window in focus.
+- **Air Dive stop**, clicking the logo during work, or pausing clears queued work. A failed live task also clears the queue. A completed launch cannot be undone. Use pause before changing context.
+- Unknown sites, arbitrary paths, searches and requests to interact with a page may still use the screen planner and require confirmation. Check the target before approving any input.
+- After installation run **py -3.13 test_routes.py** for local route and queue tests. The tests mock launches and do not send data to Gemini.
 
 ## Controls
 
@@ -154,6 +164,7 @@ To remove the app, quit it, remove any shortcuts you created, and delete only it
 | Air Dive.cmd | Windows launcher and existing-window check |
 | Air Dive.pyw | Tk UI, Windows audio capture, local routing, Gemini transcription and live task dispatch |
 | voice_lib/wake.py | Streaming Vosk recognition, wake window and stop phrase |
+| routes.py | Fixed HTTPS destinations, browser selection and launch lists |
 | live.py | Windows confirmation dialog for Freefall |
 | install.py / check.py | Dependency setup and offline checks |
 | skin/ and Air Dive.png | Panel graphics and logo |

@@ -32,7 +32,7 @@ class Recognizer:
     def clear(self): reset(self.p)
     def close(self):
         if self.p: free(self.p);self.p=None
-words=['air dive','hey air dive','open','launch','start','chrome','calculator','notepad','google','edge','brave','word','excel','stop','cancel','[unk]']
+words=['air dive','hey air dive','open','launch','start','chrome','calculator','notepad','google','edge','brave','word','excel','youtube','gmail','and','stop','cancel','[unk]']
 class Listener:
     """Process 20 ms PCM frames, discard ambient speech locally."""
     def __init__(self,emit):
@@ -66,7 +66,7 @@ class Listener:
             block=b''.join(self.audio[self.tail:])
             self.tail=len(self.audio)
             self.keys.feed(block)
-            if not self.announced and not busy :
+            if not self.announced and not busy:
                 if prefix.match(self.keys.read()):
                     self.announced=True
                     self.emit('listening',None)
@@ -89,15 +89,15 @@ class Listener:
         if intent in ('stop','cancel'):
             self.emit('stop',None)
             return
-        if busy: return
         if not intent and heard:
             self.arm()
             return
         local=''
-        if re.fullmatch(r'(?:open|launch|start) (?:calculator|notepad|chrome|google chrome|edge|brave|word|excel)',intent):
+        if local_pattern.fullmatch(intent):
             self.general.feed(audio)
             actual=prefix.sub('',self.general.read(True)).strip()
             if heard: actual=re.sub(r'^(?:hey )?(?:here|or) dive ', '', actual)
+            actual=actual.replace('you tube','youtube')
             if actual==intent or (intent=='open chrome' and actual=='open crow'):
                 local=intent
         self.emit('command',(audio,local,bool(heard)))
@@ -105,3 +105,7 @@ class Listener:
         self.keys.close()
         self.general.close()
 prefix=re.compile(r'^(?:hey )?air dive(?: |$)')
+
+app_word=r'(?:calculator|notepad|chrome|google chrome|edge|brave|word|excel|youtube|gmail)'
+verb=r'(?:open|launch|start) '
+local_pattern=re.compile(verb+app_word+r'(?: and (?:'+verb+r')?'+app_word+r'){0,5}')

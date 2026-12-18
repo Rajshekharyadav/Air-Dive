@@ -12,3 +12,5 @@
 !/skin/*.png
 !/voice_lib/
 !/voice_lib/wake.py
+!/routes.py
+!/test_routes.py

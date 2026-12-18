@@ -102,6 +102,8 @@ def resolve(name):
     if name in ('chrome','youtube'): return name
     return 'app:'+norm(name) if norm(name) in apps else None
 
+from routes import web_target, open_site, plan
+
 def target(text):
     t=' '.join(unicodedata.normalize('NFC',text).casefold().split()).strip(' .!।,')
     t=re.sub(r'^(?:hey )?(?:air dive|एयर डाइव)[, ]+','',t)
@@ -115,14 +117,13 @@ def target(text):
     if not match: return None
     name=match[1] or match[2]
     name=re.sub(r'^(?:the |मेरा |मेरी |my )','',name)
-    return aliases.get(name) or resolve(name)
+    return web_target(name) or aliases.get(name) or resolve(name)
 def launch(name):
+    if name.startswith("web:"): return open_site(name)
     if name.startswith('app:') and name[4:] in apps:
         os.startfile('shell:AppsFolder'+chr(92)+apps[name[4:]])
         return True
-    if name=='youtube':
-        os.startfile('https://www.youtube.com/')
-        return True
+    if name=='youtube': return open_site('web::youtube')
     if name=='settings':
         os.startfile('ms-settings:')
         return True
@@ -161,21 +162,22 @@ def process(audio,local='',wake_required=False):
         if wake_required and not local and not re.match(prefix,text,re.I): return
         text=re.sub(prefix,'',text,flags=re.I).strip()
         if not text or text.casefold() in ('stop','cancel','रुको','रुक जाओ','बस'): return
-        parts=re.split(r'\s+(?:and then|and|और फिर|और|aur|then)\s+',text,flags=re.I)
-        if 1<len(parts)<=3 and target(parts[0]):
-            names=[target(parts[0])]+[target(x) or target('open '+x) for x in parts[1:]]
-            if all(names):
-                for app in names:
-                    if cancelled.is_set() or not launch(app): break
-                return
-        name=target(text)
-        if name:
-            try:
-                if not cancelled.is_set() and launch(name): return
-            except OSError: pass
+        routes=plan(text,target)
+        if routes:
+            for route in routes:
+                if cancelled.is_set(): return
+                if not launch(route):
+                    cancelled.set()
+                    events.put(('failed',None))
+                    return
+            return
         if not token or cancelled.is_set(): return
-        drive(text)
+        result=drive(text)
+        if 'result: done' not in result:
+            cancelled.set()
+            events.put(('failed',None))
     except Exception:
+        cancelled.set()
         events.put(('failed',None))
     finally: events.put(('ready',None))
 
@@ -187,7 +189,7 @@ def validate(k):
         selected=next(m for m in ['gemini-3.1-flash-lite','gemini-2.5-flash','gemini-2.5-flash-lite','gemini-flash-latest'] if m in ids)
         events.put(('connected',(k,selected)))
     except Exception: events.put(('error',None))
-threading.Thread(target=load_apps,daemon=True).start()
+if __name__=='__main__': threading.Thread(target=load_apps,daemon=True).start()
 root=tk.Tk()
 root.title('Air Dive')
 root.overrideredirect(True)
@@ -352,9 +354,14 @@ def resume():
     running=True
     indicator('#ccbaff')
     threading.Thread(target=handsfree,args=(stop_event,controls,session),daemon=True).start()
+pending=deque()
+def stop_tasks():
+    pending.clear()
+    cancelled.set()
+
 def pause():
     global running,session,mic
-    cancelled.set()
+    stop_tasks()
     stop_event.set()
     session+=1
     running=False
@@ -366,7 +373,11 @@ def pause():
     indicator('#ffa966')
 def begin(payload):
     global busy
-    if busy: return
+    if busy:
+        if len(pending)<3 and not cancelled.is_set():
+            pending.append(payload)
+        else: indicator('#ff7068')
+        return
     busy=True
     cancelled.clear()
     indicator('#ccbaff')
@@ -401,13 +412,16 @@ def poll():
                 indicator(mint)
                 display(False)
             elif op=='listening' and not busy: display(True)
-            elif op=='command' and not busy: begin(payload)
+            elif op=='command': begin(payload)
             elif op=='stop':
-                cancelled.set()
+                stop_tasks()
                 display(False)
         elif kind=='ready':
             busy=False
-            if running: controls.put('reset')
+            if cancelled.is_set(): pending.clear()
+            if pending and running:
+                begin(pending.popleft())
+                continue
             indicator(mint if running else '#ffa966')
         elif kind=='failed': root.after(40,flash_error)
     root.after(25,poll)
@@ -442,8 +456,8 @@ def manual_offline(audio):
         from wake import Listener
         def receive(kind,payload):
             if kind=='command' and payload[1] and not cancelled.is_set():
-                name=target(payload[1])
-                if name: launch(name)
+                for name in plan(payload[1],target):
+                    if cancelled.is_set() or not launch(name): break
         decoder=Listener(receive)
         try:
             decoder.arm()
@@ -470,7 +484,7 @@ def show_setup(e=None):
 def toggle(e=None):
     global mic,timer
     if busy:
-        cancelled.set()
+        stop_tasks()
         return
     if setup.winfo_manager(): return
     if running:
@@ -489,7 +503,7 @@ def toggle(e=None):
     position()
     timer=root.after(20,check_voice)
 def close(e=None):
-    cancelled.set()
+    stop_tasks()
     stop_event.set()
     if mic: mic.end()
     root.destroy()
@@ -499,9 +513,12 @@ logo.bind('<Button-3>',close)
 logo.bind('<Button-2>',lambda e:pause() if running else None)
 entry.bind('<Return>',lambda e:connect())
 root.bind('<Escape>',close)
-position()
-entry.focus_force()
-poll()
+if __name__=='__main__':
+    position()
+    entry.focus_force()
+    poll()
+else:
+    root.withdraw()
 if '--test' in sys.argv:
     auto.set(False)
     def test():
@@ -531,4 +548,4 @@ if '--test' in sys.argv:
         close()
     root.after(300,test)
     root.after(4000,close)
-root.mainloop()
+if __name__=='__main__': root.mainloop()
