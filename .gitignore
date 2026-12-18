@@ -14,3 +14,6 @@
 !/voice_lib/wake.py
 !/routes.py
 !/test_routes.py
+!/calculator.py
+!/screen.py
+!/native_actions.py

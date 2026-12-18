@@ -91,6 +91,25 @@ Offline recognition covers open, launch or start with Calculator, Notepad, Chrom
 
 Gemini mode can match additional installed Start menu names and aliases. It also understands Hindi and Hinglish website aliases and browser choices. Screen tasks use Freefall with Gemini and can require confirmation. Results depend on the visible UI, permissions, network and model. This is an action assistant with no spoken answers.
 
+### Local Windows actions
+
+| Try saying | What Air Dive checks |
+| --- | --- |
+| Air Dive, open a new tab | Select the active supported browser or default browser, then check the tab count |
+| Air Dive, open a new tab in Chrome | Request the named browser |
+| Air Dive, calculate two plus two on calculator | Invoke the actual Windows Calculator buttons and verify the display |
+| Air Dive, calculate six times seven | Verify 42 in Calculator |
+| Air Dive, open Notepad | Open or focus the app |
+| Air Dive, open new tab and calculate two plus two | Run the local actions in order |
+
+These actions use UI Automation via comtypes 1.4.13. Run install.py again after updating an older copy. Arithmetic supports a single addition, subtraction, multiplication or division of two nonnegative numbers in Standard mode. It clears the current calculation before entering a new one. No arbitrary expressions are evaluated. A failed check does not automatically repeat the calculation. Tab handling targets Edge, Chrome, Brave and Firefox, and depends on the browser accessibility tree. Edge was tested locally. Other versions may expose different controls.
+
+The recognizer can use exact recognized Start menu names in addition to its short built-in list. A matching installed app, clear speech, and an accessible, unlocked desktop are required. App names may not be in the local English model. Use Gemini for Hindi, Hinglish and less common requests.
+
+### Calculator
+
+Say **Air Dive, open Calculator**, **Air Dive, please open the calculator**, or click the logo and say **Open Calculator**. In hands-free mode the wake phrase is required unless the listener is already armed. In Gemini mode you can also try **Air Dive, कैलकुलेटर खोल दो**. Air Dive checks for an existing Calculator window and restores it if minimized. If needed it tries the Windows executable and the registered Calculator URI. A hidden, minimized or background window does not count as success. Click-to-talk attempts short supported commands locally before sending audio to Gemini.
+
 ## Multitasking and websites
 
 - Try **Air Dive, open YouTube and Calculator**. Air Dive resolves the entire list first, then launches each destination in order. Up to six recognized destinations fit in a single request.
@@ -100,6 +119,14 @@ Gemini mode can match additional installed Start menu names and aliases. It also
 - **Air Dive stop**, clicking the logo during work, or pausing clears queued work. A failed live task also clears the queue. A completed launch cannot be undone. Use pause before changing context.
 - Unknown sites, arbitrary paths, searches and requests to interact with a page may still use the screen planner and require confirmation. Check the target before approving any input.
 - After installation run **py -3.13 test_routes.py** for local route and queue tests. The tests mock launches and do not send data to Gemini.
+
+### Read the screen silently
+
+Connect Gemini and say **Air Dive, read my screen** or **Air Dive, स्क्रीन पर क्या दिख रहा है?**. Put the mouse pointer on the intended monitor before speaking. Air Dive takes a single image of that monitor, sends it to Gemini and displays a short text card. This route cannot click or type. Close the card with ×. A screen question uses a separate request from voice transcription, and both count toward usage. Cover private content first.
+
+For live tasks, the capture engine refreshes images during the task. Both modes use a maximum long edge of 1920 pixels and JPEG quality 90. The display is selected at capture start. A locked, blank or protected surface may be unreadable. Air Dive does not stream the screen while waiting for the wake phrase.
+
+Gemini errors trigger a silent local message. Daily quota, short-term throttling, billing, access and connection issues have different messages. A generic quota error cannot establish a zero balance. Air Dive does not poll balances or message external accounts. The message appears on a failed request. Supported local app launches remain available.
 
 ## Controls
 
@@ -114,7 +141,7 @@ Gemini mode can match additional installed Start menu names and aliases. It also
 | Right-click logo | Quit |
 | Alt + H / Ctrl + Enter in key field | Toggle Hands-free / start offline |
 
-Stop commands cannot undo completed actions. If a dialog says the focused element is unknown, choose **No** unless you have verified where the input will go. Re-focus the intended window and try again.
+Stop commands cannot undo completed actions. Air Dive declines a standalone Enter when Freefall reports unknown focus, and declines confirmation requests for multiline typing that would press Return. A red dot indicates the task stopped. Focus the target and try a more specific request. Other sensitive actions can still ask for confirmation.
 
 ## Privacy and permissions
 
@@ -165,11 +192,12 @@ To remove the app, quit it, remove any shortcuts you created, and delete only it
 | Air Dive.pyw | Tk UI, Windows audio capture, local routing, Gemini transcription and live task dispatch |
 | voice_lib/wake.py | Streaming Vosk recognition, wake window and stop phrase |
 | routes.py | Fixed HTTPS destinations, browser selection and launch lists |
+| native_actions.py / calculator.py | Browser, window focus, arithmetic and result verification |
 | live.py | Windows confirmation dialog for Freefall |
 | install.py / check.py | Dependency setup and offline checks |
 | skin/ and Air Dive.png | Panel graphics and logo |
 
-The voice pipeline uses mono 16 kHz PCM in 20 ms frames. After speech, the endpoint detector waits for 17 unvoiced frames. This is a threshold, not a latency guarantee. The offline recognizer uses Vosk 0.3.45 and the small US English 0.15 model. WebRTC VAD wheels are pinned to 2.0.14.post1. The installer calls the native Vosk library directly. The supported Gemini model candidates are in validate().
+The voice pipeline uses mono 16 kHz PCM in 20 ms frames. After speech, the endpoint detector waits for 14 unvoiced frames. This is a threshold, not a latency guarantee. The offline recognizer uses Vosk 0.3.45 and the small US English 0.15 model. WebRTC VAD wheels are pinned to 2.0.14.post1. The installer calls the native Vosk library directly. The supported Gemini model candidates are in validate().
 
 ## Master prompt
 

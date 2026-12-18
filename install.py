@@ -19,9 +19,9 @@ def main():
     os.chdir(ROOT)
     with tempfile.TemporaryDirectory() as directory:
         tmp=Path(directory)
-        if not (VOICE/'vosk/libvosk.dll').exists() or not list(VOICE.glob('_webrtcvad*.pyd')):
+        if not (VOICE/'comtypes/__init__.py').is_file() or not (VOICE/'vosk/libvosk.dll').exists() or not list(VOICE.glob('_webrtcvad*.pyd')):
             subprocess.run([sys.executable,'-m','pip','install','--no-deps','--only-binary=:all:',
-                            '--target',str(VOICE),'--upgrade','webrtcvad-wheels==2.0.14.post1','vosk==0.3.45'],check=True)
+                            '--target',str(VOICE),'--upgrade','webrtcvad-wheels==2.0.14.post1','vosk==0.3.45','comtypes==1.4.13'],check=True)
         if not (VOICE/MODEL/'am/final.mdl').exists():
             archive=tmp/'voice.zip'
             fetch('https://alphacephei.com/vosk/models/'+MODEL+'.zip',archive,

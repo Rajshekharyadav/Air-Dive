@@ -22,7 +22,7 @@ class Endpoint:
         self.recent.append(voiced)
         if sum(self.recent)>=6: self.started=True
         self.quiet=0 if voiced else self.quiet+1
-        return self.started and self.quiet>=17
+        return self.started and self.quiet>=14
 
 class Mic:
     def __init__(self):
@@ -37,7 +37,7 @@ class Mic:
         fmt=struct.pack('<HHIIHHH',1,1,16000,32000,2,16,0)
         if win.waveInOpen(c.byref(self.device),-1,fmt,0,0,0): raise OSError()
         try:
-            for _ in range(32):
+            for _ in range(80):
                 buf=c.create_string_buffer(640)
                 hdr=Header(c.addressof(buf),640)
                 args=self.device,c.byref(hdr),c.sizeof(hdr)
@@ -65,6 +65,7 @@ class Mic:
         win.waveInClose(self.device)
         return b''.join(self.frames)
 import base64, io, wave, time, unicodedata
+import screen
 cancelled=threading.Event()
 def transcribe(audio):
     buf=io.BytesIO()
@@ -81,6 +82,7 @@ def transcribe(audio):
         data=json.load(r)
     return ''.join(x.get('text','') for x in data.get('candidates',[{}])[0].get('content',{}).get('parts',[]) if not x.get('thought')).strip()
 apps={}
+app_paths={}
 def norm(name):
     return re.sub(r'[ ._-]+','',name.casefold())
 def load_apps():
@@ -91,7 +93,17 @@ def load_apps():
         for item in json.loads(raw.decode('utf-8-sig')):
             ident=item['AppID']
             label=norm(item['Name'])
-            if not re.fullmatch(r'[A-Za-z0-9_.!\-]+',ident): continue
+            if not label or not ident: continue
+            if not re.fullmatch(r'[A-Za-z0-9_.!\-]+',ident):
+                # Only local installed executables from Windows' own index.
+                path=Path(ident)
+                if not path.drive or len(path.drive)!=2 or path.suffix.lower()!='.exe': continue
+                if not path.is_file(): continue
+                path=path.resolve()
+                if not any(path.is_relative_to(Path(os.environ[k]).resolve())
+                           for k in ('ProgramFiles','ProgramFiles(x86)','ProgramW6432') if os.environ.get(k)): continue
+                app_paths[label]=str(path)
+                ident='exe:'+label
             if re.search('uninstall|remove|delete|shutdown|reset|backup|restore|restart',label): continue
             found[label]=ident if label not in found else None
         apps.update({n:i for n,i in found.items() if i})
@@ -102,10 +114,15 @@ def resolve(name):
     if name in ('chrome','youtube'): return name
     return 'app:'+norm(name) if norm(name) in apps else None
 
-from routes import web_target, open_site, plan
+import native_actions as native
+from routes import web_target, open_site, plan, calculator_request
 
 def target(text):
+    action=native.intent(text)
+    if action: return action
+    if calculator_request(text): return 'calc'
     t=' '.join(unicodedata.normalize('NFC',text).casefold().split()).strip(' .!।,')
+    t=t.strip('“”"').strip(' .!।,')
     t=re.sub(r'^(?:hey )?(?:air dive|एयर डाइव)[, ]+','',t)
     t=re.sub(r'^(?:please|प्लीज|ज़रा|जरा) +','',t)
     t=re.sub(r' +(?:please|प्लीज)$','',t)
@@ -113,17 +130,43 @@ def target(text):
     t=re.sub(r'^(?:bro|भाई|मेरे लिए|मेरे को|मुझे|मेरे लिए प्लीज|can you please|can you|could you|please)[, ]+','',t)
     t=re.sub(r' (?:for me|कर देना|प्लीज़)$',lambda x: ' कर दो' if x[0]==' कर देना' else '',t)
     t=re.sub(r' (?:app|application|ऐप|एप्लीकेशन)(?= |$)','',t)
+    t=re.sub(r'^(?:could you|can you|would you|please|kindly|just|अब|जरा|प्लीज)(?: please)? +','',t)
+    t=re.sub(r'^(?:open up|bring up|show me|run|start up|switch to|खोलो|लॉन्च) +','open ',t)
+    t=re.sub(r'^(?:open|launch|start) (?:the |my )?(?:windows |microsoft )?', 'open ',t)
+    t=re.sub(r' +(?:for me|please|now|right now|अभी|प्लीज)$','',t)
+    t=re.sub(r' (?:on my (?:pc|computer|laptop)|on windows)$','',t)
+    t=re.sub(r' (?:कर दें|करो ना|कर दीजिये|करदे|करदो|कर दे ना)$',' कर दो',t)
+    t=re.sub(r' (?:khol do|khol de|kholna|khol ke do|khol dijiye|खोल देना|खोल दे|खोल दीजिये|खोल दो ना)$',' खोलो',t)
+    if t in ('calculator','कैलकुलेटर','calc'): return 'calc'
     match=re.fullmatch(r'(?:open|launch|start|ओपन) (.+)|(.+?) (?:(?:को|ko) )?(?:open|kholo|khol do|open kar do|open kar de|open kardo|open karo|खोलो|खोल दो|खोल दीजिए|खोलना|(?:open|ओपन) (?:करो|कर दो|कर दीजिए|कर दे|करना|कीजिए))',t)
     if not match: return None
     name=match[1] or match[2]
     name=re.sub(r'^(?:the |मेरा |मेरी |my )','',name)
+    if name in ('calc','calculator','कैल्कुलेटर','केलकुलेटर','कैलक्यूलेटर','कैल्क्युलेटर','कैलकुलेटर','कैलकुलेटर को','कैलकुलेटर ऐप','windows calculator','microsoft calculator'):
+        return 'calc'
     return web_target(name) or aliases.get(name) or resolve(name)
 def launch(name):
+    if name.startswith('math:'):
+        try: return native.calculate(name,cancelled)
+        except Exception: return False
+    if name.startswith('tab:'): return native.new_tab(name[4:],cancelled)
     if name.startswith("web:"): return open_site(name)
+    if name=='calc':
+        from calculator import open_calculator
+        return open_calculator(cancelled)
     if name.startswith('app:') and name[4:] in apps:
-        os.startfile('shell:AppsFolder'+chr(92)+apps[name[4:]])
+        ident=apps[name[4:]]
+        if ident.startswith('exe:'):
+            exe=app_paths[name[4:]]
+            os.startfile(exe)
+            return native.ensure_app(Path(exe).name.lower(),cancelled)
+        os.startfile('shell:AppsFolder'+chr(92)+ident)
         return True
     if name=='youtube': return open_site('web::youtube')
+    if name in ('notepad','mspaint','chrome','edge'):
+        executable={'notepad':'notepad.exe','mspaint':'mspaint.exe','chrome':'chrome.exe','edge':'msedge.exe'}[name]
+        active=native.find_window(executable)
+        if active and native.win.show(active): return True
     if name=='settings':
         os.startfile('ms-settings:')
         return True
@@ -132,17 +175,19 @@ def launch(name):
         tail='Google/Chrome/Application/chrome.exe' if name=='chrome' else 'Microsoft/Edge/Application/msedge.exe'
         paths=[Path(os.environ[d])/tail for d in ('ProgramW6432','ProgramFiles','ProgramFiles(x86)','LOCALAPPDATA') if d in os.environ]
     elif name=='explorer': paths=[windows/'explorer.exe']
-    elif name in ('notepad','calc','mspaint'): paths=[windows/'System32'/(name+'.exe')]
+    elif name in ('notepad','mspaint'): paths=[windows/'System32'/(name+'.exe')]
     else: return False
     for path in paths:
         if path.is_file():
             os.startfile(str(path))
-            return True
+            return True if name=='explorer' else native.ensure_app(executable,cancelled)
     return False
 def drive(text):
     with tempfile.TemporaryDirectory() as tmp:
         args=[str(engine),'-I','-B','-X','utf8',str(base/'live.py'),'run','--provider','gemini:'+model,'--decider','local','--live','--yes-live','--capture-backend','mss','--runs-dir',tmp,'--text='+text]
-        env=dict(os.environ,GEMINI_API_KEY=token,FREEFALL_GEMINI_BASE_URL=api)
+        env=dict(os.environ,GEMINI_API_KEY=token,FREEFALL_GEMINI_BASE_URL=api,
+                 FREEFALL_MAX_EDGE=str(screen.EDGE),FREEFALL_JPEG_QUALITY=str(screen.QUALITY),
+                 FREEFALL_DISPLAY='0')
         with subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,cwd=tmp,env=env,creationflags=subprocess.CREATE_NO_WINDOW) as p:
             deadline=time.monotonic()+150
             while True:
@@ -155,28 +200,59 @@ def drive(text):
 def process(audio,local='',wake_required=False):
     try:
         if cancelled.is_set(): return
-        if not token and not local: return
+        if not token and not local:
+            events.put(('notice','unheard'))
+            events.put(('failed',None))
+            return
         text=local or transcribe(audio)
-        if cancelled.is_set() or not text: return
+        if cancelled.is_set(): return
+        if not text:
+            events.put(('failed',None))
+            return
         prefix=r'^(?:(?:hey|हे)[, ]+)?(?:air[ -]?dive|एयर[ -]?डाइव|एअर[ -]?डाइव)(?=[ ,.।!?]|$)[ ,.।!?]*'
-        if wake_required and not local and not re.match(prefix,text,re.I): return
+        if wake_required and not local and not re.match(prefix,text,re.I):
+            # The local wake detector already matched. Only permit a precise
+            # Calculator command when cloud transcription omits the wake word.
+            if not (target(text)=='calc' or native.intent(text)):
+                events.put(('failed',None))
+                return
         text=re.sub(prefix,'',text,flags=re.I).strip()
         if not text or text.casefold() in ('stop','cancel','रुको','रुक जाओ','बस'): return
+        if re.search(r"(?:^|\s)(?:don't|do not|never|मत|नहीं|mat)\s+(?:open|launch|calculate|start|खोलो|खोलना|करो|khol)",text,re.I):
+            return
+        if screen.wants_screen(text):
+            answer=screen.read_screen(engine,api,model,token,text,cancelled)
+            if answer and not cancelled.is_set(): events.put(('answer',answer))
+            return
         routes=plan(text,target)
         if routes:
             for route in routes:
                 if cancelled.is_set(): return
                 if not launch(route):
+                    if not cancelled.is_set():
+                        category='math' if route.startswith('math:') else 'launch'
+                        events.put(('notice',category))
                     cancelled.set()
                     events.put(('failed',None))
                     return
             return
         if not token or cancelled.is_set(): return
         result=drive(text)
+        if cancelled.is_set(): return
         if 'result: done' not in result:
+            errors=re.findall(r'^AIR_DIVE_PROVIDER=([a-z]+)',result,re.M)
+            if errors and errors[-1] in screen.MESSAGES: raise screen.ScreenError(errors[-1])
+            if re.search(r'HTTP (?:429|402|401|403)|RESOURCE_EXHAUSTED',result):
+                status=re.search(r'HTTP (429|402|401|403)',result)
+                raise screen.ScreenError(screen.classify(int(status[1]) if status else 429,result))
+            if re.search(r'no active display|capture failed|no frame|CaptureError',result,re.I):
+                raise screen.ScreenError('screen')
+        if 'AIR_DIVE_BLOCKED_RETURN' in result or 'result: done' not in result:
             cancelled.set()
             events.put(('failed',None))
-    except Exception:
+    except Exception as exc:
+        if not cancelled.is_set() and isinstance(exc,(screen.ScreenError,urllib.error.URLError,TimeoutError)):
+            events.put(('notice',screen.error_kind(exc)))
         cancelled.set()
         events.put(('failed',None))
     finally: events.put(('ready',None))
@@ -188,8 +264,17 @@ def validate(k):
         ids={m['name'].split('/')[-1] for m in models if 'generateContent' in m.get('supportedGenerationMethods',[])}
         selected=next(m for m in ['gemini-3.1-flash-lite','gemini-2.5-flash','gemini-2.5-flash-lite','gemini-flash-latest'] if m in ids)
         events.put(('connected',(k,selected)))
-    except Exception: events.put(('error',None))
-if __name__=='__main__': threading.Thread(target=load_apps,daemon=True).start()
+    except Exception as exc:
+        events.put(('error',None))
+        if isinstance(exc,(urllib.error.URLError,TimeoutError)): events.put(('notice',screen.error_kind(exc)))
+def warm_up():
+    try:
+        import wake
+        with native.automation(): pass
+    except Exception: pass
+if __name__=='__main__':
+    threading.Thread(target=load_apps,daemon=True).start()
+    threading.Thread(target=warm_up,daemon=True).start()
 root=tk.Tk()
 root.title('Air Dive')
 root.overrideredirect(True)
@@ -288,13 +373,20 @@ def connect():
     offline.config(state='disabled')
     note.config(text='Checking…')
     threading.Thread(target=validate,args=(k,),daemon=True).start()
+def installed_command(text):
+    request=re.fullmatch(r'(?:please )?(?:open|launch|start) ([a-z0-9 .-]{2,55})',text)
+    if not request: return False
+    name=request[1]
+    if re.search(r'\b(?:not|never|without|and|then|cancel|stop|instead)\b',name): return False
+    return norm(name) in apps and target(text) is not None
+
 def handsfree(stop,controls,session):
     def emit(kind,payload):
         if not stop.is_set(): events.put(('voice',(session,kind,payload)))
     stream=listener=None
     try:
         from wake import Listener
-        listener=Listener(emit)
+        listener=Listener(emit,installed_command)
         if stop.is_set(): return
         stream=Mic()
         stream.detector=None
@@ -345,7 +437,9 @@ def start(k,m):
     hwnd=u.GetParent(root.winfo_id())
     u.SetWindowLongW(hwnd,-20,u.GetWindowLongW(hwnd,-20)|0x08000000)
     position()
+    exclude_overlay(root)
     if auto.get(): resume()
+    else: threading.Thread(target=prepare_manual,daemon=True).start()
 def resume():
     global running,session,stop_event,controls
     session+=1
@@ -371,6 +465,50 @@ def pause():
         mic=None
     display(False)
     indicator('#ffa966')
+card=None
+dismiss_timer=None
+def dismiss():
+    global card,dismiss_timer
+    if dismiss_timer:
+        root.after_cancel(dismiss_timer)
+        dismiss_timer=None
+    if card:
+        card.destroy()
+        card=None
+
+def exclude_overlay(win):
+    hwnd=c.windll.user32.GetParent(win.winfo_id())
+    return c.windll.user32.SetWindowDisplayAffinity(hwnd,0x11)
+
+def notify(title,message,delay=15000):
+    global card,dismiss_timer
+    dismiss()
+    card=tk.Toplevel(root)
+    card.withdraw()
+    card.overrideredirect(True)
+    card.configure(bg='#cbd6ea',padx=1,pady=1)
+    card.attributes('-topmost',True)
+    body=tk.Frame(card,bg='#f7faff',padx=17,pady=13)
+    body.pack()
+    head=tk.Frame(body,bg='#f7faff')
+    head.pack(fill='x')
+    tk.Label(head,text=title,font=('Segoe UI Semibold',-16),bg='#f7faff',fg='#152745').pack(side='left')
+    x=tk.Label(head,text='×',bg='#f7faff',fg='#536581',font=('Segoe UI',-21),cursor='hand2')
+    x.pack(side='right')
+    x.bind('<Button-1>',lambda e:dismiss())
+    tk.Label(body,text=message,justify='left',anchor='w',wraplength=360,bg='#f7faff',
+             fg='#304462',font=('Segoe UI',-15)).pack(fill='x',pady=(4,0))
+    card.update_idletasks()
+    bounds=w.RECT()
+    c.windll.user32.SystemParametersInfoW(48,0,c.byref(bounds),0)
+    card.geometry('+%d+%d'%(max(0,bounds.right-card.winfo_reqwidth()-22),max(0,bounds.bottom-card.winfo_reqheight()-22)))
+    u=c.windll.user32
+    hwnd=u.GetParent(card.winfo_id())
+    u.SetWindowLongW(hwnd,-20,u.GetWindowLongW(hwnd,-20)|0x08000000)
+    card.deiconify()
+    exclude_overlay(card)
+    dismiss_timer=root.after(delay,dismiss)
+
 def begin(payload):
     global busy
     if busy:
@@ -378,6 +516,7 @@ def begin(payload):
             pending.append(payload)
         else: indicator('#ff7068')
         return
+    dismiss()
     busy=True
     cancelled.clear()
     indicator('#ccbaff')
@@ -402,6 +541,8 @@ def poll():
             button.config(state='normal')
             offline.config(state='normal')
             note.config(text='Check your key or connection.')
+        elif kind=='answer': notify('Air Dive   ·   Screen',value,25000)
+        elif kind=='notice': notify(*screen.MESSAGES[value])
         elif kind=='voice':
             sid,op,payload=value
             if sid!=session: continue
@@ -424,7 +565,7 @@ def poll():
                 continue
             indicator(mint if running else '#ffa966')
         elif kind=='failed': root.after(40,flash_error)
-    root.after(25,poll)
+    root.after(16,poll)
 
 def check_voice():
     global timer
@@ -446,28 +587,47 @@ def finish():
         print('local capture',len(audio),flush=True)
         return
     if heard and len(audio)>8000:
-        if token: begin((audio,))
-        else:
-            busy=True
-            cancelled.clear()
-            threading.Thread(target=manual_offline,args=(audio,),daemon=True).start()
-def manual_offline(audio):
+        dismiss()
+        busy=True
+        cancelled.clear()
+        indicator('#ccbaff')
+        threading.Thread(target=manual_command,args=(audio,),daemon=True).start()
+
+# Reuse the speech model across short click-to-talk requests.
+manual_decoder=None
+manual_lock=threading.Lock()
+def prepare_manual():
+    global manual_decoder
+    with manual_lock:
+        if manual_decoder is None:
+            from wake import Listener
+            manual_decoder=Listener(lambda *_:None,installed_command)
+        return manual_decoder
+
+def manual_command(audio):
+    captured=[]
+    def receive(kind,payload):
+        if kind=='command': captured.append(payload[1])
+        if kind=='stop': cancelled.set()
     try:
-        from wake import Listener
-        def receive(kind,payload):
-            if kind=='command' and payload[1] and not cancelled.is_set():
-                for name in plan(payload[1],target):
-                    if cancelled.is_set() or not launch(name): break
-        decoder=Listener(receive)
-        try:
-            decoder.arm()
-            decoder.feed(audio,True,True)
-        finally: decoder.close()
-    finally: events.put(('ready',None))
+        if len(audio)<=160000 or not token:
+            decoder=prepare_manual()
+            decoder.emit=receive
+            try:
+                decoder.arm()
+                decoder.feed(audio,True,True)
+            finally:
+                decoder.emit=lambda *_:None
+                decoder.reset()
+    except Exception:
+        if not token: events.put(('failed',None))
+    process(audio,captured[0] if captured else '')
+
 def show_setup(e=None):
     global token,model
     if busy or setup.winfo_manager(): return 'break'
     pause()
+    dismiss()
     token=model=''
     u=c.windll.user32
     h=u.GetParent(root.winfo_id())
