@@ -1,0 +1,14 @@
+*
+!/.gitignore
+!/Air Dive.cmd
+!/Air Dive.pyw
+!/Air Dive.png
+!/README.md
+!/MASTER_PROMPT.md
+!/install.py
+!/check.py
+!/live.py
+!/skin/
+!/skin/*.png
+!/voice_lib/
+!/voice_lib/wake.py
